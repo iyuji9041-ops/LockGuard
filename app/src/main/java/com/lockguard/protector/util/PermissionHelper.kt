@@ -1,16 +1,19 @@
 package com.lockguard.protector.util
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.core.content.ContextCompat
 import com.lockguard.protector.service.LockGuardAccessibilityService
 import com.lockguard.protector.service.LockGuardAdminReceiver
 import java.io.BufferedReader
@@ -28,6 +31,9 @@ data class PermissionStatus(
     val isDeviceAdminActive: Boolean = false,
     val isAccessibilityEnabled: Boolean = false,
     val isBatteryOptimizationIgnored: Boolean = false,
+    val hasLocationPermission: Boolean = false,
+    val hasBackgroundLocation: Boolean = false,
+    val hasNotificationPermission: Boolean = true,
     val autostartState: AutostartState = AutostartState.NOT_APPLICABLE,
     val oemLabel: String = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
 ) {
@@ -48,16 +54,40 @@ object PermissionHelper {
         val adminActive = isDeviceAdminActive(context)
         val accessibilityActive = isAccessibilityEnabled(context)
         val batteryIgnored = isIgnoringBatteryOptimizations(context)
+        val locationGranted = LocationHelper.hasLocationPermission(context)
+        val bgLocationGranted = hasBackgroundLocation(context)
+        val notificationGranted = hasNotificationPermission(context)
         val autostart = checkAutostartState(context)
         return PermissionStatus(
             isDeviceAdminActive = adminActive,
             isAccessibilityEnabled = accessibilityActive,
             isBatteryOptimizationIgnored = batteryIgnored,
+            hasLocationPermission = locationGranted,
+            hasBackgroundLocation = bgLocationGranted,
+            hasNotificationPermission = notificationGranted,
             autostartState = autostart,
             oemLabel = Build.MANUFACTURER.replaceFirstChar {
                 if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
             }
         )
+    }
+
+    fun hasBackgroundLocation(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return LocationHelper.hasLocationPermission(context)
+        }
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasNotificationPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     fun isDeviceAdminActive(context: Context): Boolean {
@@ -141,6 +171,14 @@ object PermissionHelper {
 
     fun openAccessibilitySettings(context: Context) {
         val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun openAppDetailsSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }

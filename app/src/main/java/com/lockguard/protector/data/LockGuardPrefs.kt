@@ -32,7 +32,9 @@ enum class BlockMethod(val value: String, val title: String, val subtitle: Strin
 
 enum class LogEventType(val code: String, val title: String) {
     POWER_MENU("POWER_MENU", "Power Menu Blocked"),
-    QUICK_SETTINGS("QUICK_SETTINGS", "Quick Settings Blocked");
+    QUICK_SETTINGS("QUICK_SETTINGS", "Quick Settings Blocked"),
+    REMOTE_LOCATE("REMOTE_LOCATE", "Remote Locate (Telegram)"),
+    REMOTE_LOCK("REMOTE_LOCK", "Remote Lock (Telegram)");
 
     companion object {
         fun fromCode(code: String?): LogEventType = entries.firstOrNull { it.code == code } ?: POWER_MENU
@@ -56,8 +58,17 @@ data class LockGuardSettings(
     val themeMode: ThemeMode = ThemeMode.AMOLED,
     val autoPromptPermissions: Boolean = true,
     val powerBlockCount: Int = 0,
-    val qsBlockCount: Int = 0
-)
+    val qsBlockCount: Int = 0,
+    val telegramEnabled: Boolean = false,
+    val telegramBotToken: String = "",
+    val telegramChatId: String = "",
+    val telegramAlertOnTamper: Boolean = true,
+    val telegramRemoteCommandsEnabled: Boolean = true,
+    val telegramLastUpdateId: Long = 0L
+) {
+    val hasValidTelegramConfig: Boolean
+        get() = telegramEnabled && telegramBotToken.isNotBlank() && telegramChatId.isNotBlank()
+}
 
 object LockGuardPrefs {
     private const val PREFS_NAME = "lockguard_preferences"
@@ -70,6 +81,12 @@ object LockGuardPrefs {
     private const val KEY_AUTO_PROMPT = "auto_prompt_permissions"
     private const val KEY_POWER_COUNT = "power_block_count"
     private const val KEY_QS_COUNT = "qs_block_count"
+    private const val KEY_TG_ENABLED = "tg_enabled"
+    private const val KEY_TG_TOKEN = "tg_bot_token"
+    private const val KEY_TG_CHAT_ID = "tg_chat_id"
+    private const val KEY_TG_ALERT_TAMPER = "tg_alert_tamper"
+    private const val KEY_TG_REMOTE_CMD = "tg_remote_commands"
+    private const val KEY_TG_LAST_UPDATE = "tg_last_update_id"
     private const val KEY_LOGS_JSON = "activity_logs_json"
     private const val MAX_LOGS = 100
 
@@ -139,6 +156,7 @@ object LockGuardPrefs {
         val updated = when (type) {
             LogEventType.POWER_MENU -> current.copy(powerBlockCount = current.powerBlockCount + 1)
             LogEventType.QUICK_SETTINGS -> current.copy(qsBlockCount = current.qsBlockCount + 1)
+            LogEventType.REMOTE_LOCATE, LogEventType.REMOTE_LOCK -> current
         }
         val now = System.currentTimeMillis()
         val newEntry = ProtectionLogEntry(
@@ -199,7 +217,13 @@ object LockGuardPrefs {
             themeMode = ThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, ThemeMode.AMOLED.key)),
             autoPromptPermissions = prefs.getBoolean(KEY_AUTO_PROMPT, true),
             powerBlockCount = prefs.getInt(KEY_POWER_COUNT, 0),
-            qsBlockCount = prefs.getInt(KEY_QS_COUNT, 0)
+            qsBlockCount = prefs.getInt(KEY_QS_COUNT, 0),
+            telegramEnabled = prefs.getBoolean(KEY_TG_ENABLED, false),
+            telegramBotToken = prefs.getString(KEY_TG_TOKEN, "") ?: "",
+            telegramChatId = prefs.getString(KEY_TG_CHAT_ID, "") ?: "",
+            telegramAlertOnTamper = prefs.getBoolean(KEY_TG_ALERT_TAMPER, true),
+            telegramRemoteCommandsEnabled = prefs.getBoolean(KEY_TG_REMOTE_CMD, true),
+            telegramLastUpdateId = prefs.getLong(KEY_TG_LAST_UPDATE, 0L)
         )
     }
 
@@ -219,6 +243,12 @@ object LockGuardPrefs {
         editor.putBoolean(KEY_AUTO_PROMPT, settings.autoPromptPermissions)
         editor.putInt(KEY_POWER_COUNT, settings.powerBlockCount)
         editor.putInt(KEY_QS_COUNT, settings.qsBlockCount)
+        editor.putBoolean(KEY_TG_ENABLED, settings.telegramEnabled)
+        editor.putString(KEY_TG_TOKEN, settings.telegramBotToken)
+        editor.putString(KEY_TG_CHAT_ID, settings.telegramChatId)
+        editor.putBoolean(KEY_TG_ALERT_TAMPER, settings.telegramAlertOnTamper)
+        editor.putBoolean(KEY_TG_REMOTE_CMD, settings.telegramRemoteCommandsEnabled)
+        editor.putLong(KEY_TG_LAST_UPDATE, settings.telegramLastUpdateId)
     }
 
     private inline fun writeBoth(context: Context, block: (SharedPreferences.Editor) -> Unit) {

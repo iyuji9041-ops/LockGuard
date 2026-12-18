@@ -8,5 +8,8 @@ import com.lockguard.protector.data.LockGuardPrefs
 class LockGuardBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         LockGuardPrefs.ensureLoaded(context)
+        if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
+            TelegramGuardService.syncState(context)
+        }
     }
 }

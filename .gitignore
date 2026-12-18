@@ -8,6 +8,7 @@
 /captures
 .externalNativeBuild
 .cxx
+/dist/
 *.jks
 *.keystore
 !debug.keystore

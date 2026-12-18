@@ -357,6 +357,7 @@ class LockGuardAccessibilityService : AccessibilityService() {
                 triggerDetail = detail,
                 actionTaken = actions.joinToString(" + ")
             )
+            TelegramAlertDispatcher.sendTamperAlert(this, type, detail)
         }
     }
 

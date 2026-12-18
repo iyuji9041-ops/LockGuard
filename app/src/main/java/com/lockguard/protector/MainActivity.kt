@@ -1,5 +1,7 @@
 package com.lockguard.protector
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,6 +29,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lockguard.protector.data.LockGuardPrefs
+import com.lockguard.protector.service.TelegramGuardService
 import com.lockguard.protector.ui.components.FloatingPillDock
 import com.lockguard.protector.ui.components.LockGuardTab
 import com.lockguard.protector.ui.components.PermissionChecklistSheet
@@ -45,6 +48,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         LockGuardPrefs.ensureLoaded(this)
+        TelegramGuardService.syncState(this)
 
         setContent {
             val context = LocalContext.current
@@ -64,11 +68,56 @@ class MainActivity : ComponentActivity() {
                 permissionStatus = PermissionHelper.checkAll(context)
             }
 
+            val bgLocationLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) {
+                permissionStatus = PermissionHelper.checkAll(context)
+                TelegramGuardService.syncState(context)
+            }
+
+            val fgLocationLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions()
+            ) {
+                val updated = PermissionHelper.checkAll(context)
+                permissionStatus = updated
+                if (updated.hasLocationPermission && !updated.hasBackgroundLocation && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        PermissionHelper.openAppDetailsSettings(context)
+                    } else {
+                        bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    }
+                }
+                TelegramGuardService.syncState(context)
+            }
+
+            val requestLocationFlow = remember(context) {
+                {
+                    val current = PermissionHelper.checkAll(context)
+                    if (!current.hasLocationPermission) {
+                        val perms = buildList {
+                            add(Manifest.permission.ACCESS_FINE_LOCATION)
+                            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                add(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                        fgLocationLauncher.launch(perms.toTypedArray())
+                    } else if (!current.hasBackgroundLocation && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            PermissionHelper.openAppDetailsSettings(context)
+                        } else {
+                            bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        }
+                    }
+                }
+            }
+
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         LockGuardPrefs.ensureLoaded(context)
                         permissionStatus = PermissionHelper.checkAll(context)
+                        TelegramGuardService.syncState(context)
                     } else if (event == Lifecycle.Event.ON_PAUSE) {
                         LockGuardPrefs.syncToDeviceProtected(context)
                     }
@@ -161,6 +210,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenAutostart = {
                                     PermissionHelper.openAutostartSettings(context)
                                 },
+                                onRequestLocation = requestLocationFlow,
                                 onUninstallApp = {
                                     PermissionHelper.deactivateAdminAndUninstall(context)
                                 }
@@ -190,6 +240,26 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onToggleAutoPromptPermissions = { enabled ->
                                     LockGuardPrefs.updateSettings(context) { it.copy(autoPromptPermissions = enabled) }
+                                },
+                                onToggleTelegramEnabled = { enabled ->
+                                    LockGuardPrefs.updateSettings(context) { it.copy(telegramEnabled = enabled) }
+                                    TelegramGuardService.syncState(context)
+                                    if (enabled && !permissionStatus.hasLocationPermission) {
+                                        requestLocationFlow()
+                                    }
+                                },
+                                onSaveTelegramCredentials = { token, chatId ->
+                                    LockGuardPrefs.updateSettings(context) {
+                                        it.copy(telegramBotToken = token, telegramChatId = chatId)
+                                    }
+                                    TelegramGuardService.syncState(context)
+                                },
+                                onToggleTelegramTamperAlert = { enabled ->
+                                    LockGuardPrefs.updateSettings(context) { it.copy(telegramAlertOnTamper = enabled) }
+                                },
+                                onToggleTelegramRemoteCommands = { enabled ->
+                                    LockGuardPrefs.updateSettings(context) { it.copy(telegramRemoteCommandsEnabled = enabled) }
+                                    TelegramGuardService.syncState(context)
                                 },
                                 onResetCounters = {
                                     LockGuardPrefs.resetCounters(context)
@@ -224,6 +294,7 @@ class MainActivity : ComponentActivity() {
                             onOpenAutostart = {
                                 PermissionHelper.openAutostartSettings(context)
                             },
+                            onRequestLocation = requestLocationFlow,
                             onDismiss = {
                                 showChecklistOnLaunch = false
                             }
