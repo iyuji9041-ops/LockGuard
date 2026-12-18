@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LockGuard</string>
+    <string name="accessibility_service_description">Monitors lock screen UI events to block unauthorized Power Off menus and Quick Settings tiles while your device is locked. LockGuard never collects, stores, or transmits personal data.</string>
+</resources>

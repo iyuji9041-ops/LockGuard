@@ -1,0 +1,2 @@
+-keep class com.lockguard.protector.service.** { *; }
+-dontwarn android.miui.AppOpsUtils
