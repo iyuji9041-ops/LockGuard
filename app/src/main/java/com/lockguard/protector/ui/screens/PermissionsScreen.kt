@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -52,6 +53,7 @@ fun PermissionsScreen(
     onOpenAccessibility: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onOpenAutostart: () -> Unit,
+    onRequestLocation: () -> Unit,
     onUninstallApp: () -> Unit
 ) {
     val colors = LockGuardTheme.colors
@@ -77,7 +79,7 @@ fun PermissionsScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "System access & OEM background survival",
+                        text = "System access, location & OEM survival",
                         color = colors.textSecondary,
                         fontSize = 13.sp
                     )
@@ -99,7 +101,7 @@ fun PermissionsScreen(
                 badgeText = if (status.isDeviceAdminActive) "Active" else "Required",
                 badgeColor = if (status.isDeviceAdminActive) colors.protectedAccent else colors.dangerAccent,
                 badgeBg = if (status.isDeviceAdminActive) colors.protectedContainer else colors.dangerContainer,
-                description = "Grants force-lock permission so LockGuard can turn off the screen immediately when the power menu or quick settings appear over the lock screen.",
+                description = "Grants force-lock permission so LockGuard can turn off and lock the screen immediately when triggered.",
                 buttonLabel = if (status.isDeviceAdminActive) "Active" else "Enable Device Admin",
                 buttonEnabled = !status.isDeviceAdminActive,
                 onClick = onRequestDeviceAdmin
@@ -113,15 +115,48 @@ fun PermissionsScreen(
                 badgeText = if (status.isAccessibilityEnabled) "Running" else "Required",
                 badgeColor = if (status.isAccessibilityEnabled) colors.protectedAccent else colors.dangerAccent,
                 badgeBg = if (status.isAccessibilityEnabled) colors.protectedContainer else colors.dangerContainer,
-                description = "Monitors lock-screen window state & Quick Settings nodes. Only active while the keyguard is locked; zero data leaves your device.",
+                description = "Monitors lock-screen window state & Quick Settings nodes while locked. Zero personal data is collected.",
                 buttonLabel = if (status.isAccessibilityEnabled) "Manage in Settings" else "Enable Accessibility",
                 buttonEnabled = true,
                 onClick = onOpenAccessibility
             )
         }
 
+        item(key = "location") {
+            val allGranted = status.hasLocationPermission && status.hasBackgroundLocation
+            val badgeText = when {
+                allGranted -> "Always Allowed"
+                status.hasLocationPermission -> "While In Use"
+                else -> "For Tracking"
+            }
+            val badgeColor = when {
+                allGranted -> colors.protectedAccent
+                status.hasLocationPermission -> colors.warningAccent
+                else -> colors.primaryAccent
+            }
+            val badgeBg = when {
+                allGranted -> colors.protectedContainer
+                status.hasLocationPermission -> colors.warningContainer
+                else -> colors.cardElevated
+            }
+            PermissionDetailCard(
+                icon = Icons.Rounded.MyLocation,
+                title = "Location (Background GPS)",
+                badgeText = badgeText,
+                badgeColor = badgeColor,
+                badgeBg = badgeBg,
+                description = "Required for Telegram Bot /locate and lock-screen tamper GPS pins. Set to 'Allow all the time' so it works while locked.",
+                buttonLabel = when {
+                    allGranted -> "Location Configured"
+                    status.hasLocationPermission -> "Allow All The Time"
+                    else -> "Grant Location"
+                },
+                buttonEnabled = !allGranted,
+                onClick = onRequestLocation
+            )
+        }
+
         item(key = "autostart") {
-            val autoGranted = status.autostartState == AutostartState.ENABLED
             val badgeText = when (status.autostartState) {
                 AutostartState.ENABLED -> "Allowed"
                 AutostartState.DISABLED -> "Blocked"
@@ -161,7 +196,7 @@ fun PermissionsScreen(
                 badgeText = if (status.isBatteryOptimizationIgnored) "Unrestricted" else "Recommended",
                 badgeColor = if (status.isBatteryOptimizationIgnored) colors.protectedAccent else colors.warningAccent,
                 badgeBg = if (status.isBatteryOptimizationIgnored) colors.protectedContainer else colors.warningContainer,
-                description = "Exempts LockGuard from Doze & aggressive background killing so protection never stops silently.",
+                description = "Exempts LockGuard from Doze & aggressive background killing so protection & Telegram listener stay alive.",
                 buttonLabel = if (status.isBatteryOptimizationIgnored) "Exempted" else "Allow Unrestricted",
                 buttonEnabled = !status.isBatteryOptimizationIgnored,
                 onClick = onRequestBatteryOptimization

@@ -2,6 +2,7 @@ package com.lockguard.protector.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +18,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.FilterChip
@@ -51,7 +55,8 @@ import java.util.Locale
 private enum class LogFilter(val label: String) {
     ALL("All"),
     POWER("Power Menu"),
-    QS("Quick Settings")
+    QS("Quick Settings"),
+    TELEGRAM("Telegram")
 }
 
 @Composable
@@ -68,6 +73,9 @@ fun ActivityLogScreen(
             LogFilter.ALL -> logs
             LogFilter.POWER -> logs.filter { it.type == LogEventType.POWER_MENU }
             LogFilter.QS -> logs.filter { it.type == LogEventType.QUICK_SETTINGS }
+            LogFilter.TELEGRAM -> logs.filter {
+                it.type == LogEventType.REMOTE_LOCATE || it.type == LogEventType.REMOTE_LOCK
+            }
         }
     }
 
@@ -92,7 +100,7 @@ fun ActivityLogScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Recent lock screen blocks (stored locally)",
+                        text = "Blocked attempts & Telegram remote events",
                         color = colors.textSecondary,
                         fontSize = 13.sp
                     )
@@ -112,7 +120,9 @@ fun ActivityLogScreen(
         item(key = "filters") {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
             ) {
                 LogFilter.entries.forEach { itemFilter ->
                     val selected = filter == itemFilter
@@ -176,14 +186,14 @@ fun ActivityLogScreen(
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "No Blocked Attempts Yet",
+                            text = "No Activity Recorded Yet",
                             color = colors.textPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Whenever someone triggers the Power Off menu or pulls Quick Settings on your lock screen, LockGuard records it here.",
+                            text = "Lock screen blocks and Telegram /locate or /lock actions will appear here.",
                             color = colors.textSecondary,
                             fontSize = 12.sp,
                             lineHeight = 17.sp
@@ -192,10 +202,25 @@ fun ActivityLogScreen(
                 }
             }
         } else {
-            items(filteredLogs, key = { "${it.id}_${it.timestampMs}" }) { entry ->
-                val isPower = entry.type == LogEventType.POWER_MENU
-                val accent = if (isPower) colors.protectedAccent else colors.primaryAccent
-                val bg = if (isPower) colors.protectedContainer else colors.cardElevated
+            items(filteredLogs, key = { "${it.id}_${it.timestampMs}_${it.type.code}" }) { entry ->
+                val icon = when (entry.type) {
+                    LogEventType.POWER_MENU -> Icons.Rounded.PowerSettingsNew
+                    LogEventType.QUICK_SETTINGS -> Icons.Rounded.NotificationsOff
+                    LogEventType.REMOTE_LOCATE -> Icons.Rounded.MyLocation
+                    LogEventType.REMOTE_LOCK -> Icons.Rounded.Lock
+                }
+                val accent = when (entry.type) {
+                    LogEventType.POWER_MENU -> colors.protectedAccent
+                    LogEventType.QUICK_SETTINGS -> colors.primaryAccent
+                    LogEventType.REMOTE_LOCATE -> colors.warningAccent
+                    LogEventType.REMOTE_LOCK -> colors.dangerAccent
+                }
+                val bg = when (entry.type) {
+                    LogEventType.POWER_MENU -> colors.protectedContainer
+                    LogEventType.QUICK_SETTINGS -> colors.cardElevated
+                    LogEventType.REMOTE_LOCATE -> colors.warningContainer
+                    LogEventType.REMOTE_LOCK -> colors.dangerContainer
+                }
 
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -217,7 +242,7 @@ fun ActivityLogScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (isPower) Icons.Rounded.PowerSettingsNew else Icons.Rounded.NotificationsOff,
+                                imageVector = icon,
                                 contentDescription = null,
                                 tint = accent,
                                 modifier = Modifier.size(20.dp)

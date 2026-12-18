@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Button
@@ -52,6 +55,7 @@ fun PermissionChecklistSheet(
     onOpenAccessibility: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onOpenAutostart: () -> Unit,
+    onRequestLocation: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = LockGuardTheme.colors
@@ -67,13 +71,12 @@ fun PermissionChecklistSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -110,7 +113,7 @@ fun PermissionChecklistSheet(
             ChecklistPermissionRow(
                 icon = Icons.Rounded.AdminPanelSettings,
                 title = "Device Administrator",
-                description = "Required to instantly lock the screen when unauthorized shutdown or Quick Settings is detected.",
+                description = "Required to instantly lock the screen when shutdown or Quick Settings is triggered.",
                 isGranted = status.isDeviceAdminActive,
                 actionLabel = "Enable",
                 onAction = onRequestDeviceAdmin
@@ -121,7 +124,7 @@ fun PermissionChecklistSheet(
             ChecklistPermissionRow(
                 icon = Icons.Rounded.AccessibilityNew,
                 title = "Accessibility Service",
-                description = "Detects Power Menu & Quick Settings only while locked. No personal data is collected or sent.",
+                description = "Detects Power Menu & Quick Settings only while locked. No personal data is collected.",
                 isGranted = status.isAccessibilityEnabled,
                 actionLabel = "Open",
                 onAction = onOpenAccessibility
@@ -132,7 +135,7 @@ fun PermissionChecklistSheet(
                 ChecklistPermissionRow(
                     icon = Icons.Rounded.PowerSettingsNew,
                     title = "${status.oemLabel} Autostart",
-                    description = "Prevents ${status.oemLabel} battery killer from stopping background protection after reboot.",
+                    description = "Prevents ${status.oemLabel} battery killer from stopping protection after reboot.",
                     isGranted = status.autostartState == AutostartState.ENABLED,
                     actionLabel = "Allow",
                     onAction = onOpenAutostart
@@ -144,10 +147,25 @@ fun PermissionChecklistSheet(
             ChecklistPermissionRow(
                 icon = Icons.Rounded.BatteryChargingFull,
                 title = "Unrestricted Battery",
-                description = "Keeps LockGuard active in background without system sleep.",
+                description = "Keeps LockGuard & Telegram remote commands active in background.",
                 isGranted = status.isBatteryOptimizationIgnored,
                 actionLabel = "Allow",
                 onAction = onRequestBatteryOptimization
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            ChecklistPermissionRow(
+                icon = Icons.Rounded.MyLocation,
+                title = "Location (For Telegram Tracking)",
+                description = if (status.hasLocationPermission && !status.hasBackgroundLocation) {
+                    "Tap Allow to set 'Allow all the time' so /locate works while locked."
+                } else {
+                    "Optional: Needed only if you enable Telegram Bot GPS tracking."
+                },
+                isGranted = status.hasLocationPermission && status.hasBackgroundLocation,
+                actionLabel = if (!status.hasLocationPermission) "Grant" else "Always",
+                onAction = onRequestLocation
             )
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -239,9 +257,7 @@ private fun ChecklistPermissionRow(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (isGranted) colors.protectedContainer else colors.cardSurface
-                    ),
+                    .background(if (isGranted) colors.protectedContainer else colors.cardSurface),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

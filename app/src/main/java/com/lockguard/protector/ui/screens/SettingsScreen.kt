@@ -25,11 +25,17 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -42,11 +48,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lockguard.protector.BuildConfig
@@ -54,6 +64,9 @@ import com.lockguard.protector.data.BlockMethod
 import com.lockguard.protector.data.LockGuardSettings
 import com.lockguard.protector.data.ThemeMode
 import com.lockguard.protector.ui.theme.LockGuardTheme
+import com.lockguard.protector.util.TelegramClient
+import com.lockguard.protector.util.TelegramResult
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -64,10 +77,22 @@ fun SettingsScreen(
     onSelectBlockMethod: (BlockMethod) -> Unit,
     onToggleDismissGesture: (Boolean) -> Unit,
     onToggleAutoPromptPermissions: (Boolean) -> Unit,
+    onToggleTelegramEnabled: (Boolean) -> Unit,
+    onSaveTelegramCredentials: (token: String, chatId: String) -> Unit,
+    onToggleTelegramTamperAlert: (Boolean) -> Unit,
+    onToggleTelegramRemoteCommands: (Boolean) -> Unit,
     onResetCounters: () -> Unit
 ) {
     val colors = LockGuardTheme.colors
+    val scope = rememberCoroutineScope()
     var showKeywordDialog by remember { mutableStateOf(false) }
+
+    var tokenDraft by remember(settings.telegramBotToken) { mutableStateOf(settings.telegramBotToken) }
+    var chatIdDraft by remember(settings.telegramChatId) { mutableStateOf(settings.telegramChatId) }
+    var showToken by remember { mutableStateOf(false) }
+    var isTestingBot by remember { mutableStateOf(false) }
+    var botStatusMessage by remember { mutableStateOf<String?>(null) }
+    var botStatusSuccess by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -85,10 +110,203 @@ fun SettingsScreen(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Appearance, detection rules & behavior",
+                    text = "Appearance, Telegram tracking & detection rules",
                     color = colors.textSecondary,
                     fontSize = 13.sp
                 )
+            }
+        }
+
+        item(key = "telegram") {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = colors.cardSurface,
+                border = BorderStroke(
+                    1.dp,
+                    if (settings.hasValidTelegramConfig) colors.protectedAccent.copy(alpha = 0.35f) else colors.cardBorder
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Send,
+                            contentDescription = null,
+                            tint = colors.primaryAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Telegram Bot Tracking",
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Send tamper GPS alerts & control /locate, /lock from another device",
+                                color = colors.textSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Switch(
+                            checked = settings.telegramEnabled,
+                            onCheckedChange = onToggleTelegramEnabled,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.pageBackground,
+                                checkedTrackColor = colors.protectedAccent,
+                                uncheckedThumbColor = colors.textSecondary,
+                                uncheckedTrackColor = colors.cardElevated,
+                                uncheckedBorderColor = colors.cardBorder
+                            )
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = "1. Create a bot with @BotFather on Telegram\n2. Get your Chat ID from @userinfobot and send /start to your bot",
+                        color = colors.textSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = tokenDraft,
+                        onValueChange = { tokenDraft = it },
+                        label = { Text("Bot Token") },
+                        placeholder = { Text("123456:ABC-DEF...") },
+                        singleLine = true,
+                        visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showToken = !showToken }) {
+                                Icon(
+                                    imageVector = if (showToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Toggle token visibility"
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedTextField(
+                        value = chatIdDraft,
+                        onValueChange = { chatIdDraft = it },
+                        label = { Text("Authorized Chat ID") },
+                        placeholder = { Text("e.g. 987654321") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                onSaveTelegramCredentials(tokenDraft.trim(), chatIdDraft.trim())
+                                botStatusSuccess = true
+                                botStatusMessage = "Credentials saved locally."
+                            },
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Save", color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        Button(
+                            enabled = !isTestingBot,
+                            onClick = {
+                                val cleanToken = tokenDraft.trim()
+                                val cleanChat = chatIdDraft.trim()
+                                onSaveTelegramCredentials(cleanToken, cleanChat)
+                                isTestingBot = true
+                                botStatusMessage = null
+                                scope.launch {
+                                    when (val botRes = TelegramClient.verifyBot(cleanToken)) {
+                                        is TelegramResult.Error -> {
+                                            botStatusSuccess = false
+                                            botStatusMessage = "Bot check failed: ${botRes.message}"
+                                        }
+                                        is TelegramResult.Success -> {
+                                            when (val msgRes = TelegramClient.sendMessage(
+                                                cleanToken,
+                                                cleanChat,
+                                                "✅ LockGuard connected to ${botRes.data}! Send /help for commands."
+                                            )) {
+                                                is TelegramResult.Success -> {
+                                                    botStatusSuccess = true
+                                                    botStatusMessage = "Connected (${botRes.data}) & test message sent!"
+                                                }
+                                                is TelegramResult.Error -> {
+                                                    botStatusSuccess = false
+                                                    botStatusMessage = "Bot ${botRes.data} valid, but chat failed: ${msgRes.message}"
+                                                }
+                                            }
+                                        }
+                                    }
+                                    isTestingBot = false
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.protectedAccent,
+                                contentColor = colors.pageBackground
+                            ),
+                            modifier = Modifier.weight(1.3f)
+                        ) {
+                            if (isTestingBot) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.pageBackground
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text("Save & Test Bot", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (botStatusMessage != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = botStatusMessage.orEmpty(),
+                            color = if (botStatusSuccess) colors.protectedAccent else colors.dangerAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    SettingToggleRow(
+                        icon = Icons.Rounded.Security,
+                        title = "Alert + GPS on Tamper",
+                        subtitle = "Sends lock-screen block alert & GPS map pin to Telegram automatically.",
+                        checked = settings.telegramAlertOnTamper,
+                        onCheckedChange = onToggleTelegramTamperAlert
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    SettingToggleRow(
+                        icon = Icons.Rounded.Tune,
+                        title = "Remote Commands (/locate, /lock)",
+                        subtitle = "Runs a quiet background listener so you can locate or lock from Telegram anytime.",
+                        checked = settings.telegramRemoteCommandsEnabled,
+                        onCheckedChange = onToggleTelegramRemoteCommands
+                    )
+                }
             }
         }
 
@@ -354,7 +572,7 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "100% offline · Direct Boot aware · Built with Material 3 & Jetpack Compose",
+                            text = "Direct Boot aware · Material 3 · Zero Analytics · Optional Telegram Bot Guard",
                             color = colors.textSecondary,
                             fontSize = 12.sp
                         )
@@ -414,7 +632,7 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingToggleRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     subtitle: String,
     checked: Boolean,

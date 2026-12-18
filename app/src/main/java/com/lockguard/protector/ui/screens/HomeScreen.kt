@@ -304,7 +304,12 @@ fun HomeScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Direct Boot Ready · Zero Analytics · ${settings.blockMethod.title}",
+                        text = buildString {
+                            append("Direct Boot Ready · ")
+                            append(if (settings.hasValidTelegramConfig) "Telegram Guard Active" else "Telegram Not Set")
+                            append(" · ")
+                            append(settings.blockMethod.title)
+                        },
                         color = colors.textSecondary,
                         fontSize = 12.sp
                     )
