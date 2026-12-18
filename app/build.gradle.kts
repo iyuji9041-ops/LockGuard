@@ -7,7 +7,11 @@ plugins {
 
 android {
     namespace = "com.lockguard.protector"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.lockguard.protector"
